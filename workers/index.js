@@ -15,6 +15,7 @@ import { handleHousehold } from './handlers/household.js';
 import { handleAuthToken } from './handlers/db-token.js';
 import { handleLegoPrices, handleLegoPricesCheck, handleLegoColors, handleLegoPricesRun, refreshPricesJob } from './handlers/lego-prices.js';
 import { handleBrickOwlProbe } from './handlers/brickowl.js';
+import { handleLogError, handleAdminErrors, recordError, pruneErrors } from './handlers/errors.js';
 import { handleMarketplaceList, handleMarketplaceCreate, handleMarketplaceUpdate, handleMarketplaceDelete, handleMarketplaceOffer, handleMarketplaceStats } from './handlers/marketplace.js';
 
 async function handleRequest(request) {
@@ -55,6 +56,8 @@ async function handleRequest(request) {
   if (route === 'lego-prices-check')  return handleLegoPricesCheck(request);
   if (route === 'lego-colors')        return handleLegoColors(request);
   if (route === 'lego-prices-run')    return handleLegoPricesRun(request);
+  if (route === 'log-error')          return handleLogError(request);
+  if (route === 'admin-errors')       return handleAdminErrors(request);
   if (route === 'brickowl-probe')     return handleBrickOwlProbe(request);
   if (route === 'marketplace-list')   return handleMarketplaceList(request);
   if (route === 'marketplace-create') return handleMarketplaceCreate(request);
@@ -82,7 +85,7 @@ async function handleRequest(request) {
       'onepiece-cards','onepiece-sets','onepiece-price','onepiece-scanner',
       'magic-cards','magic-sets','yugioh-cards','yugioh-sets',
       'lorcana-cards','lorcana-sets',
-      'lego-scan','lego-instructions','household','auth-token','lego-prices','lego-prices-check','lego-colors','lego-prices-run','brickowl-probe',
+      'lego-scan','lego-instructions','household','auth-token','lego-prices','lego-prices-check','lego-colors','lego-prices-run','log-error','admin-errors','brickowl-probe',
       'marketplace-list','marketplace-create','marketplace-update',
       'marketplace-delete','marketplace-offer','marketplace-stats',
       'cron-prices',
@@ -93,7 +96,14 @@ async function handleRequest(request) {
 export default {
   async fetch(request, env, ctx) {
     Object.assign(_ENV, env || {});
-    return handleRequest(request);
+    try {
+      return await handleRequest(request);
+    } catch (e) {
+      // an exception inside any route: keep it for the admin panel and answer cleanly
+      var path = new URL(request.url).pathname.replace(/^\//, '').split('/')[0] || '/';
+      await recordError({ source: 'worker', kind: 'exception', route: path, message: (e && e.message) || String(e), detail: e && e.stack });
+      return jsonResponse({ error: 'server_error' }, 500);
+    }
   },
   async scheduled(event, env, ctx) {
     Object.assign(_ENV, env || {});
@@ -103,6 +113,7 @@ export default {
       var pokemonResults = await handleCronPrices();
       var onepieceResults = await handleOnePieceCronPrices(sbFetch);
       console.log('Cron 3am:', JSON.stringify(pokemonResults.concat(onepieceResults)));
+      await pruneErrors(14);
     }
 
     // 4am cada domingo — sync catálogo Funko completo (páginas 0-7)
@@ -121,8 +132,15 @@ export default {
 
       // precios LEGO de tus piezas y sets (Brick Owl): unos pocos por hora, sin tener la app abierta
       try {
-        console.log('Cron lego-prices:', JSON.stringify(await refreshPricesJob()));
-      } catch (e) { console.log('Cron lego-prices failed:', String(e && e.message || e)); }
+        var priceJob = await refreshPricesJob();
+        console.log('Cron lego-prices:', JSON.stringify(priceJob));
+        // only real problems are kept (a missing key is a setup issue, a stopped run means quota or credentials)
+        var jobProblem = priceJob.stopped ? 'stopped: ' + priceJob.stopped : (priceJob.colors && priceJob.colors.failed ? 'colours: ' + priceJob.colors.failed : (priceJob.skipped ? 'skipped: ' + priceJob.skipped : null));
+        if (jobProblem) await recordError({ source: 'worker', kind: 'cron', route: 'lego-prices', message: 'Trabajo de precios — ' + jobProblem });
+      } catch (e) {
+        console.log('Cron lego-prices failed:', String(e && e.message || e));
+        await recordError({ source: 'worker', kind: 'cron', route: 'lego-prices', message: 'Trabajo de precios — excepción: ' + String(e && e.message || e), detail: e && e.stack });
+      }
     }
   },
 };

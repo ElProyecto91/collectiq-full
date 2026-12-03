@@ -4,6 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
 import { useTelegram } from '@/hooks';
 import { I18nProvider } from '@/i18n';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 
 /**
  * App providers — the composition root.
@@ -26,7 +27,9 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <I18nProvider>{children}</I18nProvider>
+      <I18nProvider>
+        <AppErrorBoundary>{children}</AppErrorBoundary>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }

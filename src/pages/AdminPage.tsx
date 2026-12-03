@@ -7,10 +7,11 @@ import { authHeaders } from '@/lib/session-token';
 import {
   Users, Zap, BarChart2, Gift, Search, ArrowLeft,
   TrendingUp, ShoppingBag, AlertTriangle, Package,
-  Star, RefreshCw,
+  Star, RefreshCw, Bug,
 } from 'lucide-react';
 
 import { ADMIN_ID } from '@/config/admin';
+import { AdminErrors } from './AdminErrors';
 
 // how long a GO lasts when the admin gives it
 const GO_DURATIONS = [
@@ -80,7 +81,7 @@ interface BugReport {
   created_at: string;
 }
 
-type Tab = 'users' | 'analytics' | 'marketplace' | 'bugs';
+type Tab = 'users' | 'analytics' | 'marketplace' | 'bugs' | 'errors';
 
 export function AdminPage() {
   const navigate = useNavigate();
@@ -393,6 +394,7 @@ export function AdminPage() {
     { key: 'analytics', label: 'Analytics', icon: <TrendingUp size={13} />, color: 'bg-purple-600' },
     { key: 'marketplace', label: 'Market', icon: <ShoppingBag size={13} />, color: 'bg-green-600' },
     { key: 'bugs', label: 'Bugs', icon: <AlertTriangle size={13} />, color: 'bg-red-600' },
+    { key: 'errors', label: 'Errores', icon: <Bug size={13} />, color: 'bg-rose-700' },
   ];
 
   return (
@@ -430,7 +432,7 @@ export function AdminPage() {
         </div>
 
         {/* Stats globales */}
-        {globalStats && (
+        {globalStats && activeTab !== 'errors' && (
           <div className="grid grid-cols-2 gap-2">
             {[
               { label: 'Usuarios', value: globalStats.totalUsers, color: 'text-blue-400' },
@@ -449,6 +451,9 @@ export function AdminPage() {
             ))}
           </div>
         )}
+
+        {/* TAB ERRORES (automáticos: app + servidor) */}
+        {activeTab === 'errors' && <AdminErrors />}
 
         {/* TAB USUARIOS */}
         {activeTab === 'users' && (
