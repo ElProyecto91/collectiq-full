@@ -21,6 +21,8 @@ var FRESH_MS = FRESH_DAYS * 24 * 3600 * 1000;
 var JOB_ITEMS = 12;                // per hourly run: ~3 subrequests each + a few fixed ones stay under the 50 limit
 var RETRY_ERROR_MS = 3600 * 1000;
 var CACHE_MS = 12 * 3600 * 1000;
+var COLORS_URL = 'https://cdn.rebrickable.com/media/downloads/colors.csv.gz';   // public Rebrickable download, no key
+var COLORS_KNOWN = 150;            // Rebrickable has 200+ colours: fewer rows means the table is still to be filled
 var NUM_RE = /^[A-Za-z0-9.\-]{1,30}$/;
 
 function apiKey() { return getEnv('BRICKOWL_API_KEY') || null; }
@@ -280,20 +282,69 @@ export async function handleLegoColors(request) {
   return res.ok ? jsonResponse({ ok: true, saved: rows.length }) : jsonResponse({ error: 'db_error' }, 502);
 }
 
+// One CSV line -> fields (handles "quoted, fields" and doubled quotes).
+function csvFields(line) {
+  var out = [], cur = '', q = false;
+  for (var i = 0; i < line.length; i++) {
+    var ch = line.charAt(i);
+    if (q) { if (ch === '"') { if (line.charAt(i + 1) === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+// Rebrickable colors.csv ("id,name,rgb,is_trans,...") -> [{ color_id, name, rgb }]
+export function parseColorsCsv(text) {
+  var lines = String(text || '').split(/\r?\n/).filter(function (l) { return l.length; });
+  if (lines.length < 2) return [];
+  var head = csvFields(lines[0]).map(function (h) { return h.trim().toLowerCase(); });
+  var iId = head.indexOf('id'), iName = head.indexOf('name'), iRgb = head.indexOf('rgb');
+  if (iId < 0 || iName < 0) return [];
+  var out = [];
+  for (var i = 1; i < lines.length; i++) {
+    var f = csvFields(lines[i]);
+    var id = parseInt(f[iId], 10), name = String(f[iName] || '').trim();
+    if (!isFinite(id) || !name || name.length > 80) continue;
+    out.push({ color_id: id, name: name, rgb: iRgb >= 0 && f[iRgb] ? String(f[iRgb]).replace('#', '').slice(0, 8) : null, updated_at: new Date().toISOString() });
+  }
+  return out;
+}
+
+// Makes sure lego_color_ref holds the Rebrickable colours, downloading the official table once when it is (nearly)
+// empty. The app also reports the colours it knows (lego-colors), so a failed download is not fatal.
+export async function ensureColorRef() {
+  var have = await sbFetch('/lego_color_ref?select=color_id&limit=' + COLORS_KNOWN);
+  if (!have.ok || !Array.isArray(have.data)) return { skipped: 'table_unavailable' };
+  if (have.data.length >= COLORS_KNOWN) return { known: have.data.length };
+  try {
+    var res = await fetch(COLORS_URL);
+    if (!res.ok || !res.body) return { failed: 'download_' + res.status };
+    var text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
+    var rows = parseColorsCsv(text);
+    if (rows.length < 20) return { failed: 'unexpected_file' };      // never overwrite with a broken file
+    var up = await sbFetch('/lego_color_ref?on_conflict=color_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: rows });
+    return up.ok ? { loaded: rows.length } : { failed: 'save' };
+  } catch (e) { return { failed: 'download_error' }; }
+}
+
 // Hourly job (see scheduled() in index.js): price a few of the owned parts/sets that have no price or an old one.
 // Needs the SQL function lego_price_queue and the Worker secret BRICKOWL_API_KEY; without either it does nothing.
 export async function refreshPricesJob(limit) {
   var key = apiKey();
   if (!key) return { skipped: 'not_configured' };
+  var colorRef = await ensureColorRef();
   var q = await sbFetch('/rpc/lego_price_queue', { method: 'POST', body: { p_limit: limit || JOB_ITEMS, p_fresh_days: FRESH_DAYS } });
-  if (!q.ok || !Array.isArray(q.data)) return { skipped: 'queue_unavailable' };
-  if (!q.data.length) return { queued: 0 };
+  if (!q.ok || !Array.isArray(q.data)) return { skipped: 'queue_unavailable', colors: colorRef };
+  if (!q.data.length) return { queued: 0, colors: colorRef };
   var items = q.data.map(function (r) {
     return { kind: r.kind, num: String(r.item_num), color_id: r.kind === 'set' ? -1 : r.color_id, color_name: r.color_name || '', color_rgb: r.color_rgb || '', bl_num: null };
   });
   var out = await priceBatch(items, key, { force: true });
-  if (out.failure) return { queued: items.length, priced: 0, stopped: out.failure.error };
-  return { queued: items.length, priced: out.fetched, stopped: out.stopped };
+  if (out.failure) return { queued: items.length, priced: 0, stopped: out.failure.error, colors: colorRef };
+  return { queued: items.length, priced: out.fetched, stopped: out.stopped, colors: colorRef };
 }
 
 // Admin only: one real price lookup (part 3001 in black) to prove the key, the colour match and the exchange rate work.
