@@ -98,6 +98,31 @@ export function AdminPage() {
   const [giftDuration, setGiftDuration] = useState<string>('1m');
   const [blCheck, setBlCheck] = useState<{ ok: boolean; text: string } | null>(null);
   const [blChecking, setBlChecking] = useState(false);
+  const [runLog, setRunLog] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+
+  // runs the hourly price job now, round after round, until nothing is left (or something stops it)
+  const runPriceJob = async () => {
+    setRunning(true); setRunLog('Empezando…');
+    let priced = 0, rounds = 0, colors = '';
+    try {
+      for (; rounds < 60; ) {
+        const res = await fetch(`${API}/lego-prices-run`, { method: 'POST', headers: authHeaders() });
+        const d = await res.json().catch(() => ({}));
+        rounds++;
+        if (res.status === 401) { setRunLog('Tu sesión no es de administrador o ha caducado.'); break; }
+        if (!res.ok || d.error) { setRunLog(`Error del Worker (${d.error ?? res.status}) tras ${rounds} rondas · ${priced} precios nuevos.`); break; }
+        if (d.skipped) { setRunLog(d.skipped === 'not_configured' ? 'Falta el secret BRICKOWL_API_KEY en el Worker.' : `Omitido: ${d.skipped}. ¿Falta aplicar el SQL de la cola?`); break; }
+        priced += d.priced ?? 0;
+        if (d.colors?.loaded) colors = ` · colores cargados: ${d.colors.loaded}`;
+        else if (d.colors?.failed) colors = ` · colores: fallo (${d.colors.failed})`;
+        setRunLog(`Ronda ${rounds}: ${priced} precios nuevos${colors}`);
+        if (d.stopped) { setRunLog(`Parado: ${d.stopped}. ${priced} precios nuevos en ${rounds} rondas${colors}.`); break; }
+        if (!d.queued || d.queued < (d.batch ?? 12)) { setRunLog(`Terminado: ${priced} precios nuevos en ${rounds} rondas${colors}.`); break; }
+      }
+    } catch { setRunLog(`Sin conexión con el Worker tras ${rounds} rondas · ${priced} precios nuevos.`); }
+    setRunning(false);
+  };
   const [boEndpoint, setBoEndpoint] = useState('catalog/id_lookup');
   const [boParams, setBoParams] = useState('id=3001&type=Part&id_type=design_id');
   const [boOut, setBoOut] = useState<string | null>(null);
@@ -454,6 +479,11 @@ export function AdminPage() {
                 className="w-full py-2.5 rounded-xl bg-white/10 text-sm font-semibold active:scale-95 disabled:opacity-50">
                 {blChecking ? 'Probando…' : 'Probar conexión'}
               </button>
+              <button onClick={runPriceJob} disabled={running}
+                className="w-full py-2.5 rounded-xl bg-yellow-500/15 border border-yellow-500/30 text-yellow-300 text-sm font-semibold active:scale-95 disabled:opacity-50">
+                {running ? 'Actualizando…' : 'Actualizar precios ahora'}
+              </button>
+              {runLog && <p role="status" className="text-xs text-white/70 break-words">{runLog}</p>}
               {blCheck && <p role="status" className={`text-xs break-words ${blCheck.ok ? 'text-green-300' : 'text-red-300'}`}>{blCheck.text}</p>}
             </div>
 
