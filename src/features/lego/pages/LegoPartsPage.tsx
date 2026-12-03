@@ -14,7 +14,7 @@ import { sortParts, type PartSortKey } from '../part-sort';
 import { usePartSort } from '../use-part-sort';
 import { fetchBlNumbers, fetchPartDetailsCached } from '../services/lego-catalog';
 import { LegoValueCard } from '../components/LegoValueCard';
-import { priceKey, type PriceRequest } from '../services/lego-prices';
+import { priceKey, syncColors, type PriceRequest } from '../services/lego-prices';
 import { totals, unitPrice, formatEuro } from '../value';
 import { useLegoPrices } from '../use-lego-prices';
 import { copyLabels } from '../copy-label';
@@ -55,6 +55,11 @@ export function LegoPartsPage() {
     placeholderData: (prev) => prev,
   });
   const details = detailsQuery.data;
+
+  // the Worker's hourly price job needs the colour names of what you own
+  useEffect(() => {
+    if (details) syncColors([...details.values()].map((d) => ({ id: d.color_id, name: d.color_name, rgb: d.color_rgb })));
+  }, [details]);
 
   // value in euros (BrickLink): BrickLink numbers for parts whose number differs, then the prices themselves
   const blQuery = useQuery({

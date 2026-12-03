@@ -47,3 +47,24 @@ export async function requestPrices(items: PriceRequest[]): Promise<PriceBatchRe
   if (!res.ok) throw new PriceError(String(body.error ?? `http_${res.status}`));
   return { prices: (body.prices ?? []).map(toPrice), stopped: body.stopped ?? null };
 }
+
+const sentColors = new Set<string>();
+
+/**
+ * Tell the Worker which Rebrickable colours exist (id, name, rgb). The catalog is in Turso, which the Worker cannot
+ * read, and its hourly price job needs the names to match Brick Owl colours. Sent once per colour per visit,
+ * fire-and-forget: a failure only means the job waits until the next visit.
+ */
+export function syncColors(colors: { id: number; name: string | null | undefined; rgb: string | null | undefined }[]): void {
+  const fresh = colors
+    .filter((c) => c.name && !sentColors.has(`${c.id}|${c.name}`))
+    .map((c) => ({ id: c.id, name: c.name as string, rgb: c.rgb ?? '' }));
+  const byId = [...new Map(fresh.map((c) => [c.id, c])).values()];
+  for (let i = 0; i < byId.length; i += 400) {
+    const chunk = byId.slice(i, i + 400);
+    chunk.forEach((c) => sentColors.add(`${c.id}|${c.name}`));
+    fetch(`${API_BASE}/lego-colors`, { method: 'POST', headers: authHeaders(), body: JSON.stringify({ colors: chunk }) })
+      .then((r) => { if (!r.ok) chunk.forEach((c) => sentColors.delete(`${c.id}|${c.name}`)); })
+      .catch(() => chunk.forEach((c) => sentColors.delete(`${c.id}|${c.name}`)));
+  }
+}

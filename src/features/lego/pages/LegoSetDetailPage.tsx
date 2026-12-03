@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, BookOpen, Loader2 } from 'lucide-react';
@@ -10,7 +10,7 @@ import { LegoPartSort } from '../components/LegoPartSort';
 import { buildPartLines, type PartLine } from '../part-lines';
 import { sortParts, type PartSortKey } from '../part-sort';
 import { usePartSort } from '../use-part-sort';
-import { priceKey, type PriceRequest } from '../services/lego-prices';
+import { priceKey, syncColors, type PriceRequest } from '../services/lego-prices';
 import { PriceSource } from '../components/LegoValueCard';
 import { unitPrice, formatEuro } from '../value';
 import { useLegoPrices } from '../use-lego-prices';
@@ -70,6 +70,9 @@ export function LegoSetDetailPage() {
   const themesQuery = useQuery({ queryKey: ['lego-themes'], queryFn: fetchThemes, staleTime: Infinity });
 
   const set = setQuery.data;
+  useEffect(() => {
+    if (partsQuery.data) syncColors(partsQuery.data.map((p) => ({ id: p.color_id, name: p.color_name, rgb: p.color_rgb })));
+  }, [partsQuery.data]);
   const priceReq = useMemo<PriceRequest[]>(() => (setNum ? [{ kind: 'set' as const, num: setNum }] : []), [setNum]);
   const setPricing = useLegoPrices(priceReq, true);
   const setPrice = unitPrice(setPricing.prices.get(priceKey('set', setNum, -1)));
