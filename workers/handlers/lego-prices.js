@@ -16,7 +16,9 @@ var USER_AGENT = 'CollectIQ-personal-collection-tool/1.0';
 var ECB_URL = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
 var FRANKFURTER_URL = 'https://api.frankfurter.app/latest?from=GBP&to=EUR';
 var MAX_ITEMS = 6;                 // ~3 Brick Owl calls per item + a few Supabase calls stay under 50 subrequests
-var FRESH_MS = 30 * 24 * 3600 * 1000;
+var FRESH_DAYS = 14;               // an average over 6 months moves slowly: two weeks is plenty for an orientative value
+var FRESH_MS = FRESH_DAYS * 24 * 3600 * 1000;
+var JOB_ITEMS = 12;                // per hourly run: ~3 subrequests each + a few fixed ones stay under the 50 limit
 var RETRY_ERROR_MS = 3600 * 1000;
 var CACHE_MS = 12 * 3600 * 1000;
 var NUM_RE = /^[A-Za-z0-9.\-]{1,30}$/;
@@ -196,37 +198,30 @@ function failure(code, message) {
   return jsonResponse({ error: code, message: message || '' }, code === 'rate_limited' ? 429 : 502);
 }
 
-export async function handleLegoPrices(request) {
-  if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405);
-  var uid = await sessionUserId(request);
-  if (!uid) return jsonResponse({ error: 'unauthorized' }, 401);
-  var key = apiKey();
-  if (!key) return jsonResponse({ error: 'not_configured' }, 503);
-
-  var body = {};
-  try { body = await request.json(); } catch (e) { return jsonResponse({ error: 'bad_json' }, 400); }
-  var items = validItems(body && body.items);
-  if (!items) return jsonResponse({ error: 'bad_items' }, 400);
-
-  // cache
+// Prices for a list of items: cache first (unless `force`), Brick Owl for what is missing or stale, then save.
+// Returns { prices, fetched, stopped } or { failure: { error, message } } when nothing could be priced at all.
+export async function priceBatch(items, key, opts) {
+  var force = !!(opts && opts.force);
   var cached = {};
-  var kinds = ['part', 'set'];
-  for (var k = 0; k < kinds.length; k++) {
-    var nums = items.filter(function (i) { return i.kind === kinds[k]; }).map(function (i) { return i.num; });
-    if (!nums.length) continue;
-    var r = await sbFetch('/lego_prices?kind=eq.' + kinds[k] + '&item_num=in.(' + nums.map(function (n) { return '"' + n + '"'; }).join(',') + ')&select=*');
-    if (r.ok && Array.isArray(r.data)) r.data.forEach(function (row) { cached[keyOf(row.kind, row.item_num, row.color_id)] = row; });
+  if (!force) {
+    var kinds = ['part', 'set'];
+    for (var k = 0; k < kinds.length; k++) {
+      var nums = items.filter(function (i) { return i.kind === kinds[k]; }).map(function (i) { return i.num; });
+      if (!nums.length) continue;
+      var r = await sbFetch('/lego_prices?kind=eq.' + kinds[k] + '&item_num=in.(' + nums.map(function (n) { return '"' + n + '"'; }).join(',') + ')&select=*');
+      if (r.ok && Array.isArray(r.data)) r.data.forEach(function (row) { cached[keyOf(row.kind, row.item_num, row.color_id)] = row; });
+    }
   }
   var todo = items.filter(function (i) { var row = cached[keyOf(i.kind, i.num, i.color_id)]; return !row || isStale(row); });
 
   var stop = null, fetched = 0;
   if (todo.length) {
     var rate = await eurPerGbp();
-    if (!rate) return failure('fx_unavailable', 'exchange rate');
+    if (!rate) return { failure: { error: 'fx_unavailable', message: 'exchange rate' } };
     var colors = [];
     if (todo.some(function (i) { return i.kind === 'part'; })) {
       var loaded = await loadColors(key);
-      if (loaded.error) return failure(fatal(loaded.error) || 'brickowl_error', loaded.error.message);
+      if (loaded.error) return { failure: { error: fatal(loaded.error) || 'brickowl_error', message: loaded.error.message } };
       colors = loaded.colors;
     }
     var ctx = { key: key, rate: rate, colors: colors, lookups: {} };
@@ -243,8 +238,62 @@ export async function handleLegoPrices(request) {
     }
   }
   var prices = items.map(function (i) { return cached[keyOf(i.kind, i.num, i.color_id)]; }).filter(Boolean);
-  if (stop && !prices.length) return failure(stop.error, stop.message);
-  return jsonResponse({ prices: prices, fetched: fetched, stopped: stop ? stop.error : null });
+  if (stop && !prices.length) return { failure: stop };
+  return { prices: prices, fetched: fetched, stopped: stop ? stop.error : null };
+}
+
+export async function handleLegoPrices(request) {
+  if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405);
+  var uid = await sessionUserId(request);
+  if (!uid) return jsonResponse({ error: 'unauthorized' }, 401);
+  var key = apiKey();
+  if (!key) return jsonResponse({ error: 'not_configured' }, 503);
+
+  var body = {};
+  try { body = await request.json(); } catch (e) { return jsonResponse({ error: 'bad_json' }, 400); }
+  var items = validItems(body && body.items);
+  if (!items) return jsonResponse({ error: 'bad_items' }, 400);
+
+  var out = await priceBatch(items, key);
+  if (out.failure) return failure(out.failure.error, out.failure.message);
+  return jsonResponse({ prices: out.prices, fetched: out.fetched, stopped: out.stopped });
+}
+
+// The app tells the Worker the Rebrickable colours it knows (the catalog lives in Turso, which the Worker cannot
+// read). The hourly job needs names/rgb to match Brick Owl colours for parts nobody has opened recently.
+export async function handleLegoColors(request) {
+  if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405);
+  var uid = await sessionUserId(request);
+  if (!uid) return jsonResponse({ error: 'unauthorized' }, 401);
+  var body = {};
+  try { body = await request.json(); } catch (e) { return jsonResponse({ error: 'bad_json' }, 400); }
+  var list = body && body.colors;
+  if (!Array.isArray(list) || list.length < 1 || list.length > 400) return jsonResponse({ error: 'bad_colors' }, 400);
+  var rows = [];
+  for (var i = 0; i < list.length; i++) {
+    var c = list[i] || {};
+    var name = String(c.name || '').trim();
+    if (!Number.isInteger(c.id) || c.id < -1 || c.id > 100000 || !name || name.length > 80) return jsonResponse({ error: 'bad_colors' }, 400);
+    rows.push({ color_id: c.id, name: name, rgb: String(c.rgb || '').replace('#', '').slice(0, 8) || null, updated_at: new Date().toISOString() });
+  }
+  var res = await sbFetch('/lego_color_ref?on_conflict=color_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: rows });
+  return res.ok ? jsonResponse({ ok: true, saved: rows.length }) : jsonResponse({ error: 'db_error' }, 502);
+}
+
+// Hourly job (see scheduled() in index.js): price a few of the owned parts/sets that have no price or an old one.
+// Needs the SQL function lego_price_queue and the Worker secret BRICKOWL_API_KEY; without either it does nothing.
+export async function refreshPricesJob(limit) {
+  var key = apiKey();
+  if (!key) return { skipped: 'not_configured' };
+  var q = await sbFetch('/rpc/lego_price_queue', { method: 'POST', body: { p_limit: limit || JOB_ITEMS, p_fresh_days: FRESH_DAYS } });
+  if (!q.ok || !Array.isArray(q.data)) return { skipped: 'queue_unavailable' };
+  if (!q.data.length) return { queued: 0 };
+  var items = q.data.map(function (r) {
+    return { kind: r.kind, num: String(r.item_num), color_id: r.kind === 'set' ? -1 : r.color_id, color_name: r.color_name || '', color_rgb: r.color_rgb || '', bl_num: null };
+  });
+  var out = await priceBatch(items, key, { force: true });
+  if (out.failure) return { queued: items.length, priced: 0, stopped: out.failure.error };
+  return { queued: items.length, priced: out.fetched, stopped: out.stopped };
 }
 
 // Admin only: one real price lookup (part 3001 in black) to prove the key, the colour match and the exchange rate work.

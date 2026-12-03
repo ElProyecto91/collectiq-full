@@ -13,7 +13,7 @@ import { handleMagicCards, handleMagicSets, handleYugiohCards, handleYugiohSets,
 import { handleLegoScan, handleLegoInstructions } from './handlers/lego.js';
 import { handleHousehold } from './handlers/household.js';
 import { handleAuthToken } from './handlers/db-token.js';
-import { handleLegoPrices, handleLegoPricesCheck } from './handlers/lego-prices.js';
+import { handleLegoPrices, handleLegoPricesCheck, handleLegoColors, refreshPricesJob } from './handlers/lego-prices.js';
 import { handleBrickOwlProbe } from './handlers/brickowl.js';
 import { handleMarketplaceList, handleMarketplaceCreate, handleMarketplaceUpdate, handleMarketplaceDelete, handleMarketplaceOffer, handleMarketplaceStats } from './handlers/marketplace.js';
 
@@ -53,6 +53,7 @@ async function handleRequest(request) {
   if (route === 'auth-token')         return handleAuthToken(request);
   if (route === 'lego-prices')        return handleLegoPrices(request);
   if (route === 'lego-prices-check')  return handleLegoPricesCheck(request);
+  if (route === 'lego-colors')        return handleLegoColors(request);
   if (route === 'brickowl-probe')     return handleBrickOwlProbe(request);
   if (route === 'marketplace-list')   return handleMarketplaceList(request);
   if (route === 'marketplace-create') return handleMarketplaceCreate(request);
@@ -80,7 +81,7 @@ async function handleRequest(request) {
       'onepiece-cards','onepiece-sets','onepiece-price','onepiece-scanner',
       'magic-cards','magic-sets','yugioh-cards','yugioh-sets',
       'lorcana-cards','lorcana-sets',
-      'lego-scan','lego-instructions','household','auth-token','lego-prices','lego-prices-check','brickowl-probe',
+      'lego-scan','lego-instructions','household','auth-token','lego-prices','lego-prices-check','lego-colors','brickowl-probe',
       'marketplace-list','marketplace-create','marketplace-update',
       'marketplace-delete','marketplace-offer','marketplace-stats',
       'cron-prices',
@@ -116,6 +117,11 @@ export default {
     if (event.cron === '0 * * * *') {
       var imageResults = await handleFunkoImages(null);
       console.log('Cron funko-images:', JSON.stringify(imageResults));
+
+      // precios LEGO de tus piezas y sets (Brick Owl): unos pocos por hora, sin tener la app abierta
+      try {
+        console.log('Cron lego-prices:', JSON.stringify(await refreshPricesJob()));
+      } catch (e) { console.log('Cron lego-prices failed:', String(e && e.message || e)); }
     }
   },
 };

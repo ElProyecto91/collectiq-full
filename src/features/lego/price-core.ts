@@ -37,7 +37,7 @@ export const priceKey = (kind: string, num: string, color: number | undefined) =
 export const requestKey = (r: PriceRequest) => priceKey(r.kind, r.num, r.color_id);
 export const rowKey = (p: LegoPrice) => priceKey(p.kind, p.item_num, p.color_id);
 
-const FRESH_MS = 30 * 24 * 3600 * 1000;
+const FRESH_MS = 14 * 24 * 3600 * 1000; // same as the Worker (FRESH_DAYS)
 const RETRY_ERROR_MS = 3600 * 1000;
 
 /** Same rule as the Worker: is it worth asking again? (none yet, stale, or an error older than an hour) */
