@@ -370,3 +370,12 @@ export async function handleLegoPricesCheck(request) {
     hint: rate ? null : 'No se pudo obtener el tipo de cambio GBP→EUR.',
   });
 }
+
+// Admin only: run one round of the hourly job right now (the admin panel calls it repeatedly until the queue is empty).
+export async function handleLegoPricesRun(request) {
+  if (request.method !== 'POST') return jsonResponse({ error: 'method_not_allowed' }, 405);
+  var uid = await sessionUserId(request);
+  if (!uid || Number(uid) !== Number(ADMIN_ID)) return jsonResponse({ error: 'unauthorized' }, 401);
+  try { return jsonResponse(Object.assign({ ok: true, batch: JOB_ITEMS }, await refreshPricesJob())); }
+  catch (e) { return jsonResponse({ ok: false, error: 'job_failed' }, 500); }
+}
