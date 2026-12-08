@@ -115,6 +115,7 @@ export function LegoPendingParts({ catalog }: { catalog: Map<string, LegoSet> })
                       </li>))}
                   </ul>
                   {rows.length > limit && <button onClick={() => setLimit((l) => l + ROWS)} className="w-full rounded-xl bg-white/10 py-2 text-sm">{t.lego.showMore}</button>}
+                  <button onClick={() => navigate(`/lego/rebuild/${copy.id}`)} className="w-full rounded-xl bg-red-600 py-2 text-sm font-bold">{t.lego.rebOpen}</button>
                   <button onClick={() => navigate(`/lego/sets/${encodeURIComponent(copy.set_num)}?tab=progress`)}
                     className="w-full rounded-xl bg-white/10 py-2 text-sm">{t.lego.pendingOpenSet}</button>
                 </div>)}

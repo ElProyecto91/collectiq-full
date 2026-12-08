@@ -34,6 +34,7 @@ export const RoutePaths = {
   LegoMySets: '/lego/my-sets',
   LegoPossible: '/lego/possible',
   LegoDetective: '/lego/detective',
+  LegoRebuild: '/lego/rebuild/:copyId',
   LegoScan: '/lego/scan',
   // Magic (backend listo, frontend pendiente)
   MagicHome: '/magic',
