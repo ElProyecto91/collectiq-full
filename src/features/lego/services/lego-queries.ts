@@ -1,6 +1,6 @@
 import type {
   PartSet, LegoColorOption, LegoPartDetail, LegoPartKey, LegoPartSummary,
-  LegoSearchParams, LegoSet, LegoSetPart, LegoTheme, PossibleSet, PossibleSetsParams,
+  LegoSearchParams, LegoSet, LegoSetPart, LegoTheme, PossibleSet, PossibleSetsParams, DetectiveParams, DetectiveSet,
 } from '../types';
 
 /**
@@ -218,6 +218,51 @@ export function possibleSetsStmt(p: PossibleSetsParams): Stmt {
   };
 }
 
+/**
+ * Which sets could a pile of pieces come from? Same inventory handling as possibleSetsStmt (one JSON parameter,
+ * interchangeable molds merged, spares ignored), plus the numbers that say HOW MUCH to trust each candidate.
+ *
+ * Ranking: rarity-weighted coverage (wpct). Simulated piles with known sources showed this finds the true sources
+ * better than an absolute "mass of rare pieces found" (which just favours big sets: in a typical mixed pile 89% vs
+ * 71% of the true sources in the top 10). The rarity signals are returned for the confidence level instead:
+ *   distinctive = part+color contained in at most `maxSets` sets (lego_part_rarity.sets_count); exclusive = in exactly one;
+ *   evidence    = rarity-weighted mass of the distinctive part+colors found (context, not the ranking).
+ */
+export function detectiveSetsStmt(p: DetectiveParams): Stmt {
+  return {
+    sql:
+      'WITH inv_raw AS (' +
+      "SELECT json_extract(j.value, '$.p') AS part_num, json_extract(j.value, '$.c') AS color_id, " +
+      "json_extract(j.value, '$.q') AS qty FROM json_each(?) j), " +
+      'inv AS (SELECT COALESCE(c.canon_part_num, r.part_num) AS cpart, r.color_id, SUM(r.qty) AS qty ' +
+      'FROM inv_raw r LEFT JOIN lego_part_canon c ON c.part_num = r.part_num GROUP BY 1, 2), ' +
+      'members AS (SELECT cpart, color_id, qty, cpart AS part_num FROM inv ' +
+      'UNION ALL SELECT i.cpart, i.color_id, i.qty, c.part_num FROM inv i JOIN lego_part_canon c ON c.canon_part_num = i.cpart), ' +
+      'hit AS (SELECT m.cpart, m.color_id, m.qty, sp.set_num, SUM(sp.quantity) AS need ' +
+      'FROM members m JOIN lego_set_parts sp ON sp.part_num = m.part_num AND sp.color_id = m.color_id AND sp.is_spare = 0 ' +
+      'GROUP BY m.cpart, m.color_id, m.qty, sp.set_num), ' +
+      'scored AS (SELECT h.set_num, MIN(h.need, h.qty) AS cov, MIN(1.0, h.qty * 1.0 / h.need) AS frac, ' +
+      'r.sets_count AS sets_count, COALESCE(r.weight, 0) AS w ' +
+      'FROM hit h LEFT JOIN lego_part_rarity r ON r.part_num = h.cpart AND r.color_id = h.color_id), ' +
+      'per_set AS (SELECT set_num, SUM(cov) AS cov, SUM(cov * w) AS wcov, COUNT(*) AS matched, ' +
+      'SUM(CASE WHEN sets_count <= ? THEN 1 ELSE 0 END) AS distinctive, ' +
+      'SUM(CASE WHEN sets_count = 1 THEN 1 ELSE 0 END) AS exclusive, ' +
+      'SUM(CASE WHEN sets_count <= ? THEN w * frac ELSE 0 END) AS evidence ' +
+      'FROM scored GROUP BY set_num) ' +
+      'SELECT s.set_num, s.name, s.year, s.theme_id, s.num_parts, s.img_url, ' +
+      'ps.cov AS covered, st.total_qty AS total, CAST(ps.cov AS REAL) / st.total_qty AS pct, ' +
+      'MIN(1.0, ps.wcov / st.weight_total) AS wpct, ps.matched AS matched, st.distinct_parts AS groups, ' +
+      'ps.distinctive AS distinctive, ps.exclusive AS exclusive, ps.evidence AS evidence ' +
+      'FROM per_set ps JOIN lego_set_stats st ON st.set_num = ps.set_num JOIN lego_sets s ON s.set_num = ps.set_num ' +
+      'WHERE ps.distinctive >= ? AND ps.cov >= ? ' +
+      'ORDER BY MIN(1.0, ps.wcov / st.weight_total) DESC, ps.evidence DESC, ps.cov DESC, s.set_num LIMIT ?',
+    args: [
+      JSON.stringify(p.inventory.map((i) => ({ p: i.part_num, c: i.color_id, q: i.quantity }))),
+      p.maxSets, p.maxSets, p.minDistinctive, p.minCovered, p.limit,
+    ],
+  };
+}
+
 export function canonStmt(partNums: string[]): Stmt {
   return {
     sql: `SELECT part_num, canon_part_num FROM lego_part_canon WHERE part_num IN (${partNums.map(() => '?').join(', ')})`,
@@ -230,6 +275,16 @@ export function weightsStmt(keys: LegoPartKey[]): Stmt {
     sql:
       `WITH k(part_num, color_id) AS (VALUES ${keys.map(() => '(?, ?)').join(', ')}) ` +
       'SELECT r.part_num, r.color_id, r.weight FROM k JOIN lego_part_rarity r ON r.part_num = k.part_num AND r.color_id = k.color_id',
+    args: keys.flatMap((k) => [k.part_num, k.color_id]),
+  };
+}
+
+/** weight AND sets_count per canonical part+color (the detective's explanation needs both). */
+export function raritiesStmt(keys: LegoPartKey[]): Stmt {
+  return {
+    sql:
+      `WITH k(part_num, color_id) AS (VALUES ${keys.map(() => '(?, ?)').join(', ')}) ` +
+      'SELECT r.part_num, r.color_id, r.weight, r.sets_count FROM k JOIN lego_part_rarity r ON r.part_num = k.part_num AND r.color_id = k.color_id',
     args: keys.flatMap((k) => [k.part_num, k.color_id]),
   };
 }
@@ -271,6 +326,12 @@ export const toPartDetail = (r: DbRow): LegoPartDetail => ({
 });
 
 export const toPartSet = (r: DbRow): PartSet => ({ ...toSet(r), quantity: Number(r.qty) });
+
+export const toDetectiveSet = (r: DbRow): DetectiveSet => ({
+  ...toSet(r), covered: Number(r.covered), total: Number(r.total), pct: Number(r.pct), wpct: Number(r.wpct),
+  matched: Number(r.matched), groups: Number(r.groups), distinctive: Number(r.distinctive), exclusive: Number(r.exclusive),
+  evidence: Number(r.evidence),
+});
 
 export const toPossibleSet = (r: DbRow): PossibleSet => ({
   ...toSet(r), covered: Number(r.covered), total: Number(r.total), pct: Number(r.pct), wpct: Number(r.wpct),

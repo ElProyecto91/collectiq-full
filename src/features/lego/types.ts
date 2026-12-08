@@ -124,6 +124,37 @@ export interface PossibleSet extends LegoSet {
   wpct: number;
 }
 
+/** Parameters of the provenance search ("Detective"): which sets could the given pieces come from. */
+export interface DetectiveParams {
+  inventory: LegoPartItem[];
+  /** A part+color is "distinctive" when at most this many sets contain it. */
+  maxSets: number;
+  /** A candidate needs at least this many distinctive part+colors in common. */
+  minDistinctive: number;
+  /** ...and at least this many pieces in common (keeps tiny coincidences out). */
+  minCovered: number;
+  limit: number;
+}
+
+/**
+ * A set the pieces could come from, with the numbers behind it. `evidence` is the rarity-weighted mass of the
+ * distinctive part+colors found (it is NOT a probability); coverage numbers are context, not the ranking.
+ */
+export interface DetectiveSet extends LegoSet {
+  /** Pieces in common (each part+color counted up to what the set needs). */
+  covered: number;
+  total: number;
+  pct: number;
+  wpct: number;
+  /** Part+color groups of the set that the pieces include, out of `groups` the set has. */
+  matched: number;
+  groups: number;
+  /** Matched groups that few sets contain / that only one set contains. */
+  distinctive: number;
+  exclusive: number;
+  evidence: number;
+}
+
 export interface ProgressRow {
   key: string;
   /** A representative row of the group (name, color and image). */
