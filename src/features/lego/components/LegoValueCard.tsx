@@ -11,10 +11,12 @@ interface Props {
   /** Hide the explanatory footnote (e.g. when two cards are stacked). */
   compact?: boolean;
   hasStockBasis?: boolean;
+  /** Extra explanation under the figure, shown even in compact mode. */
+  note?: string;
 }
 
 /** Total value in euros (used and new) of a collection, with how much of it is priced and what is still loading. */
-export function LegoValueCard({ title, tot, progress, error, onRetry, compact, hasStockBasis }: Props) {
+export function LegoValueCard({ title, tot, progress, error, onRetry, compact, hasStockBasis, note }: Props) {
   const { t, tr, locale } = useI18n();
   // Brick Owl rejecting the key and the old BrickLink code share one message
   const code = error === 'brickowl_auth' ? 'bricklink_auth' : error;
@@ -34,6 +36,7 @@ export function LegoValueCard({ title, tot, progress, error, onRetry, compact, h
           {t.lego[errKey]}{' '}
           {onRetry && error !== 'not_configured' && <button onClick={onRetry} className="underline font-semibold">{t.lego.valueRetry}</button>}
         </p>)}
+      {note && <p className="text-[10px] text-white/40">{note}</p>}
       {!compact && <p className="text-[10px] text-white/30">{t.lego.valueNote}{hasStockBasis ? ` ${t.lego.valueStockNote}` : ''}</p>}
       <PriceSource />
     </section>
