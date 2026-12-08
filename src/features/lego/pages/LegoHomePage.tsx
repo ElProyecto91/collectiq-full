@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Boxes, ChevronRight, ClipboardList, Heart, Layers, Package, Plus, ScanLine, Search } from 'lucide-react';
+import { ArrowLeft, Boxes, ChevronRight, ClipboardList, Heart, Layers, Package, Plus, ScanLine, Search, Telescope } from 'lucide-react';
 import { useI18n } from '@/i18n';
 import { RoutePaths } from '@/config';
 import { useUserStore } from '@/store';
@@ -156,6 +156,19 @@ export function LegoHomePage() {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold">{t.lego.catalog}</p>
             <p className="text-xs text-white/50">{t.lego.catalogDesc}</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-white/30" />
+        </button>
+
+        {/* provenance: which sets could the loose pieces come from */}
+        <button onClick={() => navigate(RoutePaths.LegoDetective)}
+          className="w-full flex items-center gap-3 bg-white/[0.05] border border-white/10 rounded-2xl p-4 text-left active:scale-[0.98] transition-transform">
+          <div className="w-11 h-11 rounded-xl bg-white/10 text-white/80 flex items-center justify-center shrink-0">
+            <Telescope className="w-5 h-5" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-bold">{t.lego.detTitle}</p>
+            <p className="text-xs text-white/50">{t.lego.detHomeDesc}</p>
           </div>
           <ChevronRight className="w-4 h-4 text-white/30" />
         </button>
