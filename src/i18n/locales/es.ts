@@ -582,6 +582,15 @@ export const es = {
     manualsNone: 'No hay manuales publicados para este set (los sets muy antiguos o retirados suelen no tenerlos).',
     manualsNotConfigured: 'El listado de manuales dentro de la app aún no está activado. Mientras, usa estos enlaces:',
     manualsError: 'No se pudo cargar el listado de manuales. Usa estos enlaces:',
+    manualsArchiveLoading: 'Buscando copias en Internet Archive…',
+    manualsArchiveTitle: 'Copia en Internet Archive',
+    manualsArchiveNote: 'No es el listado oficial de LEGO: son copias de sus PDF que aloja Internet Archive, así que pueden faltar sets o versiones. Algunos pesan cientos de MB.',
+    manualsArchiveError: 'No se pudo consultar Internet Archive.',
+    manualsOriginal: 'Original de LEGO',
+    manualBook: 'Libro {n}',
+    manualsOtherLangs: 'Ver otros idiomas ({count})',
+    manualsFewerLangs: 'Ocultar otros idiomas',
+    manualsSourceArchive: 'PDF · Internet Archive',
 
     // fase 5: escáner de piezas
     scanner: 'Escáner de piezas',
