@@ -53,7 +53,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['collection_items', 'wishlist_items', 'funko_collection', 'funko_wishlist',
                            'user_collection', 'user_wishlist',
-                           'user_lego_sets', 'user_lego_parts', 'user_lego_set_allocations'] LOOP
+                           'user_lego_sets', 'user_lego_parts', 'user_lego_set_allocations', 'user_lego_candidates'] LOOP
     IF pg_temp.ciq_reset(t) THEN
       EXECUTE format('REVOKE ALL ON public.%I FROM anon', t);
       EXECUTE format('CREATE POLICY ciq_household_all ON public.%I FOR ALL TO authenticated USING (%s) WITH CHECK (%s)', t, mine, mine);

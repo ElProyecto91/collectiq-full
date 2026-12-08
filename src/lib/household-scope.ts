@@ -18,7 +18,7 @@ export const SHARED_TABLES = new Set([
   'collection_items', 'wishlist_items',
   'funko_collection', 'funko_wishlist',
   'user_collection', 'user_wishlist',
-  'user_lego_sets', 'user_lego_parts', 'user_lego_set_allocations',
+  'user_lego_sets', 'user_lego_parts', 'user_lego_set_allocations', 'user_lego_candidates',
 ]);
 
 const STORE_KEY = 'collectiq-household';
