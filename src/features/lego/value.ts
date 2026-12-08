@@ -1,4 +1,6 @@
 import type { LegoPrice } from './price-core';
+import type { LegoPartItem, LegoSetStatus, UserLegoAllocation } from './types';
+import { freeInventory } from './services/lego-allocation.ts';
 
 /**
  * The one orientative unit price of a row, in euros: the used price when there is one (what loose pieces really
@@ -31,6 +33,54 @@ export function totals(entries: { qty: number; price: LegoPrice | undefined }[])
     total += e.qty * price;
   }
   return { total, priced, count: entries.length };
+}
+
+export interface OwnedValue extends ValueTotals {
+  /** Loose parts that no set copy has reserved. */
+  freeParts: ValueTotals;
+  /** Sealed and open-complete copies, valued at the set's own price. */
+  completeSets: ValueTotals;
+  /** Incomplete copies, valued by the parts reserved for each. */
+  incompleteSets: ValueTotals;
+}
+
+/**
+ * Total value of everything owned WITHOUT counting a piece twice. A physical piece is in exactly one bucket:
+ *  - sealed / open-complete copy: the set's price. The pieces reserved for that copy are inside it, so they are not
+ *    valued again as loose parts.
+ *  - incomplete copy: only the pieces reserved for it (the set is not whole, so the full set price would overstate).
+ *    A copy with nothing reserved counts as one unpriced row, so the "N of M" shows it is not valued yet.
+ *  - everything else in the inventory: loose parts, at their free quantity (owned minus reserved).
+ * Rows without a price add nothing and are reported in `priced` / `count`, as in `totals`.
+ */
+export function ownedValue(input: {
+  parts: LegoPartItem[];
+  allocations: UserLegoAllocation[];
+  sets: { id: string; set_num: string; status: LegoSetStatus }[];
+  partPrice: (partNum: string, colorId: number) => LegoPrice | undefined;
+  setPrice: (setNum: string) => LegoPrice | undefined;
+}): OwnedValue {
+  const { parts, allocations, sets, partPrice, setPrice } = input;
+
+  const free = totals(freeInventory(parts, allocations).map((p) => ({ qty: p.quantity, price: partPrice(p.part_num, p.color_id) })));
+
+  const complete = totals(sets.filter((s) => s.status !== 'incomplete').map((s) => ({ qty: 1, price: setPrice(s.set_num) })));
+
+  const incompleteEntries: { qty: number; price: LegoPrice | undefined }[] = [];
+  for (const s of sets) {
+    if (s.status !== 'incomplete') continue;
+    const mine = allocations.filter((a) => a.user_set_id === s.id && a.quantity > 0);
+    if (!mine.length) incompleteEntries.push({ qty: 1, price: undefined });
+    else for (const a of mine) incompleteEntries.push({ qty: a.quantity, price: partPrice(a.part_num, a.color_id) });
+  }
+  const incomplete = totals(incompleteEntries);
+
+  return {
+    total: free.total + complete.total + incomplete.total,
+    priced: free.priced + complete.priced + incomplete.priced,
+    count: free.count + complete.count + incomplete.count,
+    freeParts: free, completeSets: complete, incompleteSets: incomplete,
+  };
 }
 
 /** "12,34 €" / "€12.34": always euros, up to 3 decimals for cents-sized pieces. */

@@ -8,8 +8,9 @@ import { useUserStore } from '@/store';
 import { availability } from '../services/lego-allocation';
 import { listAllocations, listUserParts, listUserSets } from '../services/lego-user';
 import { LegoValueCard } from '../components/LegoValueCard';
+import { LegoBackup } from '../components/LegoBackup';
 import { priceKey, type PriceRequest } from '../services/lego-prices';
-import { totals } from '../value';
+import { ownedValue } from '../value';
 import { useLegoPrices } from '../use-lego-prices';
 
 const PENDING_PATH = `${RoutePaths.LegoMySets}?tab=pending`;
@@ -64,10 +65,14 @@ export function LegoHomePage() {
     ...[...new Set((setsQuery.data ?? []).map((s) => s.set_num))].map((n) => ({ kind: 'set' as const, num: n })),
   ], [partsQuery.data, setsQuery.data]);
   const pricing = useLegoPrices(priceRequests, false);
-  const value = useMemo(() => totals([
-    ...(partsQuery.data ?? []).map((p) => ({ qty: p.quantity, price: pricing.prices.get(priceKey('part', p.part_num, p.color_id)) })),
-    ...(setsQuery.data ?? []).map((s) => ({ qty: 1, price: pricing.prices.get(priceKey('set', s.set_num, -1)) })),
-  ]), [partsQuery.data, setsQuery.data, pricing.prices]);
+  // no piece is counted twice: reserved pieces live inside their set's value (see ownedValue)
+  const value = useMemo(() => ownedValue({
+    parts: partsQuery.data ?? [],
+    allocations: allocsQuery.data ?? [],
+    sets: setsQuery.data ?? [],
+    partPrice: (num, color) => pricing.prices.get(priceKey('part', num, color)),
+    setPrice: (num) => pricing.prices.get(priceKey('set', num, -1)),
+  }), [partsQuery.data, allocsQuery.data, setsQuery.data, pricing.prices]);
 
   const empty = partsQuery.isSuccess && (partsQuery.data?.length ?? 0) === 0;
   const assignedPct = stats.total ? Math.round(((stats.assigned ?? 0) / stats.total) * 100) : 0;
@@ -116,7 +121,7 @@ export function LegoHomePage() {
               </div>) : null}
           </section>)}
         {tid != null && value.priced > 0 && (
-          <LegoValueCard title={t.lego.valueTotalTitle} tot={value} progress={null} error={null} compact />)}
+          <LegoValueCard title={t.lego.valueTotalTitle} tot={value} progress={null} error={null} compact note={t.lego.valueTotalNote} />)}
         {tid == null && <p className="text-sm text-white/60">{t.lego.needLogin}</p>}
 
         {/* primary actions */}
@@ -180,6 +185,8 @@ export function LegoHomePage() {
           <p className="flex-1 text-sm font-semibold">{t.lego.wishlist}</p>
           <span className="text-[10px] uppercase tracking-wider text-white/40">{t.lego.comingSoon}</span>
         </div>
+
+        <LegoBackup />
 
         <p className="text-[11px] text-white/30 pt-2">
           <a href="https://rebrickable.com" target="_blank" rel="noopener noreferrer" className="underline">{t.lego.attribution}</a>
