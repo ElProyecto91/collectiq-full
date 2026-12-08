@@ -42,6 +42,7 @@ import { LegoPartsPage } from '@/features/lego/pages/LegoPartsPage';
 import { LegoMySetsPage } from '@/features/lego/pages/LegoMySetsPage';
 import { LegoPossibleSetsPage } from '@/features/lego/pages/LegoPossibleSetsPage';
 import { LegoDetectivePage } from '@/features/lego/pages/LegoDetectivePage';
+import { LegoRebuildPage } from '@/features/lego/pages/LegoRebuildPage';
 import { LegoScannerPage } from '@/features/lego/pages/LegoScannerPage';
 
 // Páginas pendientes de crear (backend ya listo)
@@ -106,6 +107,7 @@ const router = createBrowserRouter([
       { path: RoutePaths.LegoMySets,    element: <LegoMySetsPage /> },
       { path: RoutePaths.LegoPossible,  element: <LegoPossibleSetsPage /> },
       { path: RoutePaths.LegoDetective, element: <LegoDetectivePage /> },
+      { path: RoutePaths.LegoRebuild,   element: <LegoRebuildPage /> },
       { path: RoutePaths.LegoScan,      element: <LegoScannerPage /> },
 
       // Magic, Yu-Gi-Oh, Lorcana — rutas preparadas, páginas pendientes
