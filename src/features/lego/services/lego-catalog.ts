@@ -1,12 +1,12 @@
 import { getLegoDb } from '@/lib/turso';
 import type {
   LegoColorOption, LegoPartDetail, LegoPartKey, LegoPartSummary,
-  LegoSearchParams, LegoSearchResult, PartSetsResult, LegoSet, LegoSetPart, LegoTheme, PossibleSet, PossibleSetsParams,
+  LegoSearchParams, LegoSearchResult, PartSetsResult, LegoSet, LegoSetPart, LegoTheme, PossibleSet, PossibleSetsParams, DetectiveParams, DetectiveSet,
 } from '../types';
 import {
-  LEGO_PAGE_SIZE, PART_SETS_PAGE, allColorsStmt, blNumbersStmt, canonStmt, partImagesStmt, partsByBricklinkStmt, setsWithPartStmt, partColorsStmt, partsByNumsStmt, partDetailsStmt, possibleSetsStmt, searchPartsStmt,
+  LEGO_PAGE_SIZE, PART_SETS_PAGE, allColorsStmt, blNumbersStmt, canonStmt, detectiveSetsStmt, raritiesStmt, partImagesStmt, partsByBricklinkStmt, setsWithPartStmt, partColorsStmt, partsByNumsStmt, partDetailsStmt, possibleSetsStmt, searchPartsStmt,
   searchSetsStmt, setPartsStmt, setStmt, setsByNumsStmt, themesStmt, weightsStmt,
-  toColorOption, toPartDetail, toPartSet, toPartSummary, toPossibleSet, toSet, toSetPart, toTheme, type DbRow,
+  toColorOption, toDetectiveSet, toPartDetail, toPartSet, toPartSummary, toPossibleSet, toSet, toSetPart, toTheme, type DbRow,
 } from './lego-queries';
 
 export { LEGO_PAGE_SIZE, PART_SETS_PAGE };
@@ -105,6 +105,18 @@ export async function fetchPartDetailsCached(keys: LegoPartKey[]): Promise<Map<s
 export async function fetchPossibleSets(p: PossibleSetsParams): Promise<PossibleSet[]> {
   if (p.inventory.length === 0) return [];
   return (await run(possibleSetsStmt(p))).map(toPossibleSet);
+}
+
+/** Sets the given pieces could come from, ranked by rarity-weighted coverage, with the numbers behind each. */
+export async function fetchDetectiveSets(p: DetectiveParams): Promise<DetectiveSet[]> {
+  if (p.inventory.length === 0) return [];
+  return (await run(detectiveSetsStmt(p))).map(toDetectiveSet);
+}
+
+/** "canon|color" -> how rare that part+color is (weight and number of sets that contain it). */
+export async function fetchRarities(keys: LegoPartKey[]): Promise<Map<string, { weight: number; sets_count: number }>> {
+  const rows = await inChunks(keys, async (chunk) => await run(raritiesStmt(chunk)));
+  return new Map(rows.map((r) => [`${r.part_num}|${r.color_id}`, { weight: Number(r.weight), sets_count: Number(r.sets_count) }]));
 }
 
 /** part -> canonical mold group, for the given parts (parts that are their own canon are absent). */
